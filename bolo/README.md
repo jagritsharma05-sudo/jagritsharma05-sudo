@@ -60,6 +60,9 @@ cd ~/bolo-src && git pull && bash bolo/mac/install.sh
 Each install:
 - Builds and signs Bolo with a private **"Bolo Local Signing"** certificate. The certificate is created once in your login keychain and can only sign code. Because the signature stays the same, macOS **keeps Bolo's permissions** across updates. The first time, macOS may ask for your login password to let `codesign` use the key: click **Always Allow**. If the certificate can't be used, the installer prints the exact error, falls back to a temporary signature, and Settings shows which permission to grant again. To see what's in your keychain and how the app is signed: `bash ~/bolo-src/bolo/mac/sign.sh --check`.
 - Clears Bolo's old permission entries only when the signature really changed (stored in `~/.bolo/.requirement`). An update with the same signature keeps your permissions.
+- If plain signing doesn't work, it trusts the certificate for code signing only, in your user's trust settings. macOS shows a password box for this, and the installer tells you before it appears.
+- Keeps the signed app untouched: no Python cache files are written inside it, and its `engine/bolo` folder is read-only. It ends with `sign.sh --verify`, which prints whether Bolo is signed with "Bolo Local Signing" and whether its seal is intact. Run it any time with `bash ~/bolo-src/bolo/mac/sign.sh --verify`.
+- To remove Bolo completely: `chmod -R u+w ~/Applications/Bolo.app && rm -rf ~/Applications/Bolo.app ~/.bolo`.
 - Replaces every old Bolo tile in the Dock with one fresh tile, so you never see a stale icon.
 - Gets the speech model ready (a one-time ≈460 MB download with a progress bar, or reuses a copy already on your Mac) and loads it once. Your first dictation is then instant and fully offline.
 

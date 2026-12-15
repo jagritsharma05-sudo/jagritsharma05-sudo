@@ -51,8 +51,12 @@ OLD_REQ=""
 [ -d "$DEST" ] && OLD_REQ="$(designated "$DEST")"
 [ -z "$OLD_REQ" ] && [ -f "$HOME_DIR/.requirement" ] && OLD_REQ="$(cat "$HOME_DIR/.requirement")"
 find "$MAC/build/Bolo.app" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+[ -d "$DEST" ] && chmod -R u+w "$DEST" 2>/dev/null || true   # the old copy's engine folder is read-only
 rm -rf "$DEST"
-cp -R "$MAC/build/Bolo.app" "$DEST"
+ditto "$MAC/build/Bolo.app" "$DEST"   # Apple's copier for signed apps (keeps the signature intact)
+# Make the engine's code folder read-only, so no Python run (Bolo's own, or a script of yours that
+# imports bolo from here) can write __pycache__ into the signed app and break its seal.
+chmod a-w "$DEST/Contents/Resources/engine/bolo"
 
 # 6) let macOS know about the new build (fresh icon, fresh signature)
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
@@ -109,4 +113,9 @@ if ! (cd "$DEST/Contents/Resources/engine" && "$VENV/bin/python" -B -m bolo.prep
 fi
 
 open "$DEST"
+sleep 3   # let Bolo and its engine start, then check nothing touched the signed app
+
+# 10) final check: signed with Bolo's certificate? seal intact?
+echo "→ Checking the installed app…"
+bash "$MAC/sign.sh" --verify "$DEST" || echo "  (Bolo still works; paste the lines above if you want this fixed)"
 echo "✓ Bolo installed. Open Bolo from the Dock › Permissions shows anything still missing."
