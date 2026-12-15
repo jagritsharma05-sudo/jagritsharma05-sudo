@@ -58,11 +58,12 @@ To update later:
 cd ~/bolo-src && git pull && bash bolo/mac/install.sh
 ```
 Each install:
-- Builds and signs Bolo with a private **"Bolo Local Signing"** certificate. The certificate is created once in your login keychain and can only sign code. Because the signature stays the same, macOS **keeps Bolo's permissions** across updates. If the certificate can't be used, the build falls back to a temporary signature and Settings shows which permission to grant again.
+- Builds and signs Bolo with a private **"Bolo Local Signing"** certificate. The certificate is created once in your login keychain and can only sign code. Because the signature stays the same, macOS **keeps Bolo's permissions** across updates. The first time, macOS may ask for your login password to let `codesign` use the key: click **Always Allow**. If the certificate can't be used, the installer prints the exact error, falls back to a temporary signature, and Settings shows which permission to grant again. To see what's in your keychain and how the app is signed: `bash ~/bolo-src/bolo/mac/sign.sh --check`.
+- Clears Bolo's old permission entries only when the signature really changed (stored in `~/.bolo/.requirement`). An update with the same signature keeps your permissions.
 - Replaces every old Bolo tile in the Dock with one fresh tile, so you never see a stale icon.
 - Gets the speech model ready (a one-time ≈460 MB download with a progress bar, or reuses a copy already on your Mac) and loads it once. Your first dictation is then instant and fully offline.
 
-**Faster on Apple Silicon:** Settings › Speed › *Fast (Apple GPU)*. If the GPU doesn't work on your Mac, Bolo quietly uses the CPU, and Settings shows what it's running on.
+**Faster on Apple Silicon:** Settings › Speed › *Auto* (the default) tries the Apple GPU first and uses the CPU if the GPU isn't available. Choose *Apple GPU* or *CPU* to force one. Settings shows what it's actually running on.
 
 **Where everything lives on a Mac**
 | Path | What |

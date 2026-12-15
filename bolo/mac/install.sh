@@ -7,6 +7,13 @@ set -euo pipefail
 cd "$(dirname "$0")"
 MAC="$(pwd)"; ROOT="$(cd .. && pwd)"
 HOME_DIR="$HOME/.bolo"; VENV="$HOME_DIR/venv"; DEST="$HOME/Applications/Bolo.app"
+# Never write .pyc files into the app: anything added after signing breaks its seal,
+# and macOS then treats it as a different (untrusted) app.
+export PYTHONDONTWRITEBYTECODE=1
+
+# The signature identity macOS checks permissions against (its "designated requirement"):
+# with Bolo's certificate it stays the same across builds; with an ad-hoc signature it changes.
+designated() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^#* *designated => //p' || true; }
 
 mkdir -p "$HOME_DIR"; chmod 700 "$HOME_DIR"
 
@@ -40,6 +47,10 @@ pkill -f "bolo.engine" >/dev/null 2>&1 || true
 pkill -f "python -m bolo$" >/dev/null 2>&1 || true
 sleep 1
 mkdir -p "$HOME/Applications"
+OLD_REQ=""
+[ -d "$DEST" ] && OLD_REQ="$(designated "$DEST")"
+[ -z "$OLD_REQ" ] && [ -f "$HOME_DIR/.requirement" ] && OLD_REQ="$(cat "$HOME_DIR/.requirement")"
+find "$MAC/build/Bolo.app" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
 rm -rf "$DEST"
 cp -R "$MAC/build/Bolo.app" "$DEST"
 
@@ -48,16 +59,21 @@ LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchSe
 "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true
 touch "$DEST"
 
-# 7) permissions: when the signature changed (first stable-signed build, or an ad-hoc build),
-#    macOS's old Bolo entries are stale: they look switched on but no longer work. Clear them so
-#    Settings asks cleanly. With the stable certificate this happens once, then never again.
-SIG="$(cat "$MAC/build/signature.txt" 2>/dev/null || echo adhoc)"
-OLD_SIG="$(cat "$HOME_DIR/.signature" 2>/dev/null || echo none)"
-if [ "$SIG" != "$OLD_SIG" ] || [ "$SIG" = "adhoc" ]; then
-  echo "→ Signature changed: clearing Bolo's old permission entries (you'll allow them once in Settings)"
+# 7) permissions: macOS remembers them for one signature identity. Only when that identity really
+#    changed (e.g. the first build signed with Bolo's certificate, or an ad-hoc rebuild) are the old
+#    entries stale: they look switched on but no longer work, so clear them and Settings asks cleanly.
+#    Same identity as before → your permissions are left alone.
+NEW_REQ="$(designated "$DEST")"
+if [ -n "$OLD_REQ" ] && [ -n "$NEW_REQ" ] && [ "$OLD_REQ" != "$NEW_REQ" ]; then
+  echo "→ Bolo's signature changed: clearing its old permission entries (allow them once in Settings)"
+  echo "    before: $OLD_REQ"
+  echo "    now:    $NEW_REQ"
   for svc in Microphone Accessibility ListenEvent; do tccutil reset "$svc" com.bolo.dictation >/dev/null 2>&1 || true; done
+elif [ -n "$NEW_REQ" ] && [ "$OLD_REQ" = "$NEW_REQ" ]; then
+  echo "→ Signature unchanged: your permissions are kept"
 fi
-echo "$SIG" > "$HOME_DIR/.signature"
+[ -n "$NEW_REQ" ] && printf '%s\n' "$NEW_REQ" > "$HOME_DIR/.requirement"
+rm -f "$HOME_DIR/.signature"   # replaced by .requirement
 
 # 8) Dock: remove EVERY existing Bolo tile (old pink one included), then add one fresh tile
 PB=/usr/libexec/PlistBuddy
@@ -87,7 +103,7 @@ echo "→ Dock: replaced $removed old Bolo tile(s) with a fresh one"
 # 9) speech model: download once (with progress) if needed, and load it once,
 #    so your first dictation doesn't freeze while ~460 MB downloads in the background
 echo "→ Getting the speech model ready…"
-if ! (cd "$DEST/Contents/Resources/engine" && "$VENV/bin/python" -m bolo.prepare); then
+if ! (cd "$DEST/Contents/Resources/engine" && "$VENV/bin/python" -B -m bolo.prepare); then
   echo "! Couldn't get the speech model right now (offline?). Run this installer again later,"
   echo "  or Bolo will fetch it the first time you dictate."
 fi

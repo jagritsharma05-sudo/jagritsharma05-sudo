@@ -74,9 +74,12 @@ struct SettingsView: View {
                     }
                     row("Speed") {
                         Picker("", selection: Binding(
-                            get: { (model.value("device") as? String) == "mps" ? "mps" : "cpu" },
+                            get: {
+                                let d = (model.value("device") as? String) ?? "auto"
+                                return ["cpu", "mps"].contains(d) ? d : "auto"
+                            },
                             set: { v in model.binding("device", "auto").wrappedValue = v })) {
-                            Text("Normal (CPU)").tag("cpu"); Text("Fast (Apple GPU)").tag("mps")
+                            Text("Auto").tag("auto"); Text("Apple GPU").tag("mps"); Text("CPU").tag("cpu")
                         }.pickerStyle(.segmented).frame(width: 300)
                     }
                     row("Accuracy") {

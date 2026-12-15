@@ -1,6 +1,7 @@
 """Local speech-to-text with faster-whisper, tuned for English / Hindi / Hinglish."""
 from __future__ import annotations
 
+import platform
 import sys
 import threading
 
@@ -99,7 +100,23 @@ class Transcriber:
     def _compute_for(device: str, compute: str) -> str:
         if compute != "auto":
             return compute
-        return "int8" if device in ("auto", "cpu") else "float16"
+        if device in ("auto", "cpu"):
+            return "int8"
+        # GPUs: half precision where the backend supports it. Apple's MPS backend only does float32.
+        try:
+            import ctranslate2
+
+            types = ctranslate2.get_supported_compute_types(device)
+        except Exception:
+            types = set()
+        for c in ("float16", "float32"):
+            if c in types:
+                return c
+        return "float32"
+
+    @staticmethod
+    def _apple_silicon() -> bool:
+        return sys.platform == "darwin" and platform.machine() == "arm64"
 
     @staticmethod
     def _actual(device: str) -> str:
@@ -112,6 +129,12 @@ class Transcriber:
         except Exception:
             return "cpu"
 
+    def _candidates(self, device: str) -> list:
+        """Devices to try, in order. "auto" on Apple Silicon means the Apple GPU (MPS) first."""
+        if device == "auto" and self._apple_silicon():
+            return ["mps", "cpu"]
+        return [device] if device == "cpu" else [device, "cpu"]
+
     def load(self, cfg: dict):
         key = (cfg.get("model", "small"), str(cfg.get("device", "auto")).lower(), cfg.get("compute_type", "auto"))
         with self._lock:
@@ -121,15 +144,20 @@ class Transcriber:
 
             name, device, compute = key
             path = str(ensure_model(name))  # loading from a folder never goes online
-            try:
-                self._model = WhisperModel(path, device=device, compute_type=self._compute_for(device, compute))
-                self.device_in_use, self.fell_back = self._actual(device), False
-            except Exception as e:  # e.g. MPS not available on this Mac: fall back to the CPU
-                if device == "cpu":
-                    raise
-                print(f"[bolo] device '{device}' failed ({type(e).__name__}: {e}); using cpu", file=sys.stderr)
-                self._model = WhisperModel(path, device="cpu", compute_type="int8")
-                self.device_in_use, self.fell_back = "cpu", True
+            tries = self._candidates(device)
+            for i, dev in enumerate(tries):
+                last = i == len(tries) - 1
+                try:
+                    if dev == "cpu" and i > 0:  # fallback: always the safe CPU setting
+                        self._model = WhisperModel(path, device="cpu", compute_type="int8")
+                    else:
+                        self._model = WhisperModel(path, device=dev, compute_type=self._compute_for(dev, compute))
+                    self.device_in_use, self.fell_back = self._actual(dev), i > 0
+                    break
+                except Exception as e:  # e.g. MPS not available on this Mac: fall back to the CPU
+                    if last:
+                        raise
+                    print(f"[bolo] device '{dev}' failed ({type(e).__name__}: {e}); trying {tries[i + 1]}", file=sys.stderr)
             self._key = key
             return self._model
 
