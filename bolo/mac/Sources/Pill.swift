@@ -126,19 +126,20 @@ struct Waveform: View {
 }
 
 struct ThinkingDots: View {
-    @State private var on = false
     var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3) { i in
-                Circle()
-                    .fill(Brand.gradient)
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(on ? 1 : 0.45)
-                    .opacity(on ? 1 : 0.4)
-                    .animation(.easeInOut(duration: 0.5).repeatForever().delay(Double(i) * 0.15), value: on)
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 5) {
+                ForEach(0..<3) { i in
+                    let p = (sin(t * 2 * .pi - Double(i) * 0.9) + 1) / 2
+                    Circle()
+                        .fill(Brand.gradient)
+                        .frame(width: 6, height: 6)
+                        .scaleEffect(0.45 + 0.55 * p)
+                        .opacity(0.4 + 0.6 * p)
+                }
             }
         }
-        .onAppear { on = true }
     }
 }
 
