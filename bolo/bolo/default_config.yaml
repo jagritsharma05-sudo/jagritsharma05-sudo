@@ -1,0 +1,110 @@
+# ─────────────────────────────────────────────────────────────
+#  Bolo (बोलो) — your own free, private Wispr-Flow-style dictation
+#  Edit this file any time. Bolo reloads it automatically before
+#  every recording, no restart needed.
+#  Your copy lives at:  ~/.bolo/config.yaml
+# ─────────────────────────────────────────────────────────────
+
+# ── Speech recognition (runs 100% on your computer) ──────────
+model: small            # tiny | base | small | medium | large-v3-turbo | large-v3
+                        # "small" = fast, good. "large-v3-turbo" = best Hindi/Hinglish (needs ~3 GB RAM)
+device: auto            # auto | cpu | cuda
+compute_type: auto      # auto | int8 | float16 | float32
+
+# Which languages you speak. Bolo only ever chooses between these.
+#   auto      → detects English vs Hindi each time
+#   en        → English only
+#   hi        → Hindi
+#   hinglish  → Hindi + English mixed, written in Roman letters ("kal meeting hai, please remind karna")
+language: auto
+hindi_script: roman     # roman  → Hindi comes out as Hinglish in English letters
+                        # devanagari → Hindi comes out as हिंदी
+
+# Words Whisper should know (names, slang, tech words). Improves accuracy.
+vocabulary: [Claude, ChatGPT, Gemini, Cursor, GitHub, Jagrit, Wispr, Hinglish]
+
+# ── Controls ─────────────────────────────────────────────────
+hotkeys:
+  hold_to_talk: alt_r              # hold this key, speak, release → text is typed.  (alt_r = Right Option/Alt)
+  hands_free: ctrl+alt+space       # press once to start; Bolo stops by itself when you go quiet
+  cancel: esc                      # throw away the current recording
+
+hands_free:
+  silence_seconds: 1.6             # how long you pause before Bolo stops listening
+  max_seconds: 120                 # safety cut-off: mic never stays on longer than this
+  start_timeout_seconds: 8         # if you say nothing at all for this long, stop
+
+# Typing on the keyboard while Bolo is listening cancels it (you clearly changed your mind)
+cancel_on_typing: true
+
+# ── Smart filter: "am I talking to a chatbot / writing, or just talking?" ──
+#   When you use the hold key you are always "writing" → text is typed.
+#   In hands-free mode Bolo checks WHICH window is in front:
+#     - matches `write_into` → text is typed there
+#     - anything else       → `elsewhere` decides
+smart_filter:
+  enabled: true
+  elsewhere: ignore        # ignore    → drop it silently (you were just talking)
+                           # clipboard → keep it on the clipboard only, never type it
+                           # type      → type it anyway
+  write_into:              # matched against app name, window title and browser URL (case-insensitive)
+    - chatgpt
+    - claude
+    - gemini
+    - perplexity
+    - copilot
+    - deepseek
+    - grok
+    - meta.ai
+    - poe.com
+    - cursor
+    - visual studio code
+    - notion
+    - notes
+    - obsidian
+    - slack
+    - whatsapp
+    - telegram
+    - discord
+    - gmail
+    - mail
+    - docs.google
+    - microsoft word
+  # Spoken text that is clearly not meant for writing is dropped:
+  ignore_if_shorter_than_words: 1
+
+# ── Text clean-up ────────────────────────────────────────────
+cleanup:
+  remove_fillers: true
+  fillers: [um, umm, uh, uhh, hmm, er, ah, "you know", "matlab", "haan toh", "basically like"]
+  capitalize: true
+  add_final_punctuation: true
+
+# Spoken phrase → replacement (great for emails, links, emojis)
+replacements:
+  "new line": "\n"
+  "next line": "\n"
+  "new paragraph": "\n\n"
+  "full stop": "."
+  "question mark": "?"
+  "my email": "you@example.com"
+  "smiley": "🙂"
+
+# Say one of these at the END to press Enter after typing (e.g. to send to a chatbot)
+send_phrases: ["send it", "send karo", "bhej do", "enter"]
+
+# ── Output ───────────────────────────────────────────────────
+output:
+  method: paste            # paste (fast, via clipboard) | type (key by key)
+  restore_clipboard: true  # put your old clipboard back afterwards
+  add_trailing_space: true
+
+# ── Look & feel ──────────────────────────────────────────────
+ui:
+  show_pill: true          # small floating button: click = hands-free, right-click = menu
+  pill_position: bottom    # bottom | top
+  sounds: true
+
+# ── Privacy ──────────────────────────────────────────────────
+privacy:
+  save_history: false      # true → keeps your transcripts in ~/.bolo/history.txt (audio is NEVER saved)

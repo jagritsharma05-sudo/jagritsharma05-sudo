@@ -1,0 +1,115 @@
+"""Local speech-to-text with faster-whisper, tuned for English / Hindi / Hinglish."""
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+
+SAMPLE_RATE = 16000
+
+# Priming Whisper with a sample of the style we want is the most reliable way to get
+# Roman-script Hinglish instead of Devanagari or an English translation.
+HINGLISH_PROMPT = (
+    "Haan bhai, kal meeting hai toh please mujhe remind kar dena. "
+    "Yeh code fix karo aur ek proper prompt likho, thik hai? Let's do it."
+)
+HINDI_PROMPT = "नमस्ते, आज हम काम की बात करेंगे। कृपया इसे सही से लिखें।"
+ENGLISH_PROMPT = ""  # an English prompt can leak into the output on unclear audio
+
+
+class Transcriber:
+    def __init__(self):
+        self._model = None
+        self._key = None
+        self._lock = threading.Lock()
+
+    def load(self, cfg: dict):
+        key = (cfg.get("model", "small"), cfg.get("device", "auto"), cfg.get("compute_type", "auto"))
+        with self._lock:
+            if self._model is not None and self._key == key:
+                return self._model
+            from faster_whisper import WhisperModel  # heavy import, do it lazily
+
+            name, device, compute = key
+            if compute == "auto":
+                compute = "int8" if device in ("auto", "cpu") else "float16"
+            print(f"[bolo] loading Whisper model '{name}' ({device}/{compute}) — first time downloads it once…")
+            try:
+                self._model = WhisperModel(name, device=device, compute_type=compute)
+            except (ValueError, RuntimeError):
+                self._model = WhisperModel(name, device="cpu", compute_type="int8")
+            self._key = key
+            return self._model
+
+    # -- language choice ---------------------------------------------------
+    def _detect_en_or_hi(self, model, audio: np.ndarray) -> str:
+        """Whisper's detector, but restricted to the languages you actually speak.
+        Hindi is also picked for Urdu/Punjabi/Marathi guesses (common Hinglish confusions)."""
+        try:
+            _, _, probs = model.detect_language(audio[: SAMPLE_RATE * 30])
+            p = dict(probs)
+        except Exception:
+            return "en"
+        en = p.get("en", 0.0)
+        hi = sum(p.get(k, 0.0) for k in ("hi", "ur", "pa", "mr", "ne"))
+        return "hi" if hi > en else "en"
+
+    def plan(self, model, audio: np.ndarray, cfg: dict) -> tuple[str | None, str]:
+        """Return (whisper_language, prompt)."""
+        lang = str(cfg.get("language", "auto")).lower()
+        script = str(cfg.get("hindi_script", "roman")).lower()
+        if lang in ("auto", "hi") and script == "roman":
+            # English, Hindi and the mix all come out in Roman letters: one decoding pass handles all
+            # three, so no (error-prone) language guess is needed.
+            lang = "hinglish"
+        elif lang == "auto":
+            lang = self._detect_en_or_hi(model, audio)
+        if lang == "hinglish":
+            # Decoding as "en" + Hinglish prompt keeps Roman letters and does NOT translate.
+            return "en", HINGLISH_PROMPT
+        if lang == "hi":
+            return "hi", HINDI_PROMPT
+        return "en", ENGLISH_PROMPT
+
+    def transcribe(self, audio: np.ndarray, cfg: dict) -> str:
+        if audio is None or len(audio) < SAMPLE_RATE * 0.3:
+            return ""
+        model = self.load(cfg)
+        language, prompt = self.plan(model, audio, cfg)
+        vocab = cfg.get("vocabulary") or []
+        if vocab:
+            prompt = (prompt + " " + ", ".join(map(str, vocab)) + ".").strip()
+        segments, _info = model.transcribe(
+            audio,
+            language=language,
+            task="transcribe",
+            initial_prompt=prompt or None,
+            beam_size=5,
+            vad_filter=True,  # Silero VAD: skips silence, kills most hallucinations
+            vad_parameters={"min_silence_duration_ms": 500},
+            condition_on_previous_text=False,
+            no_speech_threshold=0.6,
+        )
+        text = " ".join(s.text.strip() for s in segments if s.no_speech_prob < 0.8).strip()
+        # On near-silence Whisper may just repeat its prompt back: never type that.
+        if text and text.lower().strip(" .") in prompt.lower():
+            return ""
+        return text
+
+
+def load_audio_file(path: str) -> np.ndarray:
+    """Read any audio file as 16 kHz mono float32 (uses ffmpeg if installed, else plain WAV)."""
+    import shutil
+    import subprocess
+
+    if shutil.which("ffmpeg"):
+        raw = subprocess.run(
+            ["ffmpeg", "-nostdin", "-loglevel", "error", "-i", path, "-f", "s16le", "-ac", "1",
+             "-ar", str(SAMPLE_RATE), "-"], capture_output=True, check=True).stdout
+        return np.frombuffer(raw, np.int16).astype(np.float32) / 32768.0
+    import wave
+
+    with wave.open(path) as w:
+        if w.getframerate() != SAMPLE_RATE or w.getnchannels() != 1 or w.getsampwidth() != 2:
+            raise ValueError("install ffmpeg, or give a 16 kHz mono 16-bit WAV")
+        return np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
