@@ -25,7 +25,8 @@ vocabulary: [Claude, ChatGPT, Gemini, Cursor, GitHub, Jagrit, Wispr, Hinglish]
 
 # ── Controls ─────────────────────────────────────────────────
 hotkeys:
-  hold_to_talk: alt_r              # hold this key, speak, release → text is typed.  (alt_r = Right Option/Alt)
+  hold_to_talk: alt_r              # hold this key, speak, release → text is typed.
+                                   # Mac app: fn | alt_r (Right ⌥) | cmd_r (Right ⌘) | ctrl_r (Right ⌃)
   hands_free: ctrl+alt+space       # press once to start; Bolo stops by itself when you go quiet
   cancel: esc                      # throw away the current recording
 

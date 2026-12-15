@@ -1,6 +1,7 @@
 """Local speech-to-text with faster-whisper, tuned for English / Hindi / Hinglish."""
 from __future__ import annotations
 
+import sys
 import threading
 
 import numpy as np
@@ -33,11 +34,22 @@ class Transcriber:
             name, device, compute = key
             if compute == "auto":
                 compute = "int8" if device in ("auto", "cpu") else "float16"
-            print(f"[bolo] loading Whisper model '{name}' ({device}/{compute}) — first time downloads it once…")
+            from .config import HOME_DIR
+
+            root = str(HOME_DIR / "models")
+
+            def make(dev, comp):
+                try:  # offline first: once the model is on disk Bolo never goes online
+                    return WhisperModel(name, device=dev, compute_type=comp, download_root=root,
+                                        local_files_only=True)
+                except Exception:
+                    print(f"[bolo] downloading speech model '{name}' (one time only)…", file=sys.stderr)
+                    return WhisperModel(name, device=dev, compute_type=comp, download_root=root)
+
             try:
-                self._model = WhisperModel(name, device=device, compute_type=compute)
+                self._model = make(device, compute)
             except (ValueError, RuntimeError):
-                self._model = WhisperModel(name, device="cpu", compute_type="int8")
+                self._model = make("cpu", "int8")
             self._key = key
             return self._model
 

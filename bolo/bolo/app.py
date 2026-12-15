@@ -110,34 +110,30 @@ class Bolo:
             self.emit("state", (IDLE, None))
 
     def _route(self, result: textproc.Processed, cfg: dict):
-        from . import output
+        from . import output, routing
 
-        if not result.text and not result.press_enter:
+        info = self.focus_info or {}
+        action = routing.decide(result, self.mode, info, cfg)
+        where = focus.describe(info)
+        # Status messages are printed to the log: they never contain what you said.
+        if action == "empty":
             self.emit("status", "Didn't catch anything")
             return
-        sf = cfg.get("smart_filter", {})
-        info = self.focus_info or {}
-        writing = True
-        if self.mode == "hands_free" and sf.get("enabled", True):
-            writing = focus.matches(info, sf.get("write_into", []))
-            if textproc.word_count(result.text) < int(sf.get("ignore_if_shorter_than_words", 1)):
-                writing = False
-        where = focus.describe(info)
-        if writing or sf.get("elsewhere", "ignore") == "type":
+        if action == "type":
             focus.restore(self.focus_token)
             time.sleep(0.15 if self.focus_token else 0)
             output.deliver(result.text, result.press_enter, cfg)
-            self.emit("status", f"Typed into {where}: {result.text[:60]!r}")
+            self.emit("status", f"Typed {textproc.word_count(result.text)} words")
             self.emit("typed", result.text)
-        elif sf.get("elsewhere") == "clipboard":
+        elif action == "clipboard":
             output.to_clipboard(result.text)
-            self.emit("status", f"Not a writing app ({where}) — copied to clipboard only")
+            self.emit("status", "Not a writing app, so copied to clipboard only")
         else:
-            self.emit("status", f"Ignored: you were just talking ({where})")
+            self.emit("status", "Ignored: you were just talking")
         if cfg.get("privacy", {}).get("save_history", False) and result.text:
             HOME_DIR.mkdir(exist_ok=True)
             with open(HOME_DIR / "history.txt", "a", encoding="utf-8") as f:
-                f.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M}] ({where}) {result.text}\n")
+                f.write(f"[{dt.datetime.now():%Y-%m-%d %H:%M}] {result.text}\n")
 
 
 def main(argv=None):

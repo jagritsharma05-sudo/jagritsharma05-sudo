@@ -36,8 +36,13 @@ class Config:
 
     def ensure_user_file(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        try:  # only you can read Bolo's folder (settings, optional history)
+            os.chmod(self.path.parent, 0o700)
+        except OSError:
+            pass
         if not self.path.exists():
             shutil.copy(DEFAULT_PATH, self.path)
+            os.chmod(self.path, 0o600)
 
     def reload(self, force: bool = False) -> bool:
         """Re-read the file if it changed. Returns True when new values were loaded."""

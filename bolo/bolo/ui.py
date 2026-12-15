@@ -13,7 +13,7 @@ from .config import HOME_DIR
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 W, H = 168, 44
-COLORS = {IDLE: "#2A2235", LISTENING: "#E0457B", THINKING: "#6A3DE8"}
+COLORS = {IDLE: "#111413", LISTENING: "#0F9A74", THINKING: "#7C4DF0"}
 LABELS = {IDLE: "Bolo  ·  click to talk", LISTENING: "Listening…", THINKING: "Writing…"}
 
 
