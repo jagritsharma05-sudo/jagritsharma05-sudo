@@ -25,11 +25,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         engine.onCrash = { [weak self] msg in self?.pill.model.show(msg, seconds: 6); self?.settings.engineStatus = msg }
         engine.start()
         settings.set = { [weak self] key, value in
-            self?.engine.set(key, value) { cfg in self?.apply(cfg) }
+            self?.engine.set(key, value) { cfg in
+                self?.apply(cfg)
+                if key == "device" || key == "model" { self?.warmUp() }   // reload on the new device now
+            }
         }
+        settings.restart = { [weak self] in self?.restart() }
         reloadConfig()
-        engine.warm()
-        settings.engineStatus = "Speech engine: local · offline"
+        warmUp()
 
         recorder.onLevel = { [weak self] l in self?.pill.model.push(level: l) }
         recorder.onAutoStop = { [weak self] in self?.finish() }
@@ -58,11 +61,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func startHotkeysWhenAllowed() {
-        if hotkeys.start() { return }
+        settings.hotkeysRunning = hotkeys.start()
+        if settings.hotkeysRunning { return }
         // Input Monitoring not granted yet: keep trying quietly.
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] t in
-            if self?.hotkeys.start() == true { t.invalidate() }
+            if self?.hotkeys.start() == true { t.invalidate(); self?.settings.hotkeysRunning = true }
         }
+    }
+
+    private func warmUp() {
+        settings.engineStatus = "Speech engine: loading…"
+        engine.warm { [weak self] device, fellBack in
+            let name = device == "mps" ? "Apple GPU" : device.uppercased()
+            self?.settings.engineStatus = fellBack
+                ? "Speech engine: local · offline · CPU (Apple GPU didn't work here)"
+                : "Speech engine: local · offline · \(name)"
+        }
+    }
+
+    /// Quit and reopen Bolo (macOS only applies Input Monitoring to a freshly started app).
+    func restart() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+        try? p.run()
+        NSApp.terminate(nil)
     }
 
     // MARK: config

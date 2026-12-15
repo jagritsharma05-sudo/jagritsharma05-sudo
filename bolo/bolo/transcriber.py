@@ -18,39 +18,128 @@ HINDI_PROMPT = "नमस्ते, आज हम काम की बात क
 ENGLISH_PROMPT = ""  # an English prompt can leak into the output on unclear audio
 
 
+MODEL_FILES = ("config.json", "model.bin", "tokenizer.json")
+
+
+def _models_dir():
+    from .config import HOME_DIR
+
+    return HOME_DIR / "models"
+
+
+def model_dir(name: str):
+    """Plain folder with real files (no Hugging Face cache symlinks), e.g. ~/.bolo/models/small."""
+    return _models_dir() / name.replace("/", "--")
+
+
+def _complete(d) -> bool:
+    return all((d / f).is_file() for f in MODEL_FILES) and any(d.glob("vocabulary.*"))
+
+
+def ensure_model(name: str, log=lambda m: print(m, file=sys.stderr, flush=True), progress: bool = False):
+    """Return a local folder holding the model, downloading it at most once.
+
+    Models are stored as plain files so they can be found offline and never break when moved.
+    (A Hugging Face cache folder can't simply be moved: newer huggingface_hub keeps the big
+    model.bin in a shared blob store outside the folder, linked by a relative symlink.)
+    """
+    import os
+    import shutil
+    from pathlib import Path
+
+    if os.path.isdir(name):  # a path to a model folder was given in config.yaml
+        return Path(name)
+    dest = model_dir(name)
+    if _complete(dest):
+        return dest
+    from faster_whisper.utils import download_model
+
+    tmp = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(tmp, ignore_errors=True)
+    # 1) reuse a copy that is already on this computer (older Bolo or Hugging Face cache): no network
+    for cache in (str(_models_dir()), None):
+        try:
+            src = Path(download_model(name, local_files_only=True, cache_dir=cache))
+        except Exception:
+            continue
+        if _complete(src):
+            log(f"Copying speech model '{name}' already on this computer into {dest}…")
+            shutil.copytree(src, tmp, symlinks=False)  # follow links, copy real files
+            break
+    else:
+        # 2) one-time download straight into a plain folder
+        log(f"Downloading speech model '{name}' (one time only, small ≈ 460 MB)…")
+        if progress:
+            # same files faster-whisper would fetch, but with a visible progress bar
+            import huggingface_hub
+            from faster_whisper.utils import _MODELS
+
+            huggingface_hub.snapshot_download(
+                name if "/" in name else _MODELS[name], local_dir=str(tmp),
+                allow_patterns=["config.json", "preprocessor_config.json", "model.bin",
+                                "tokenizer.json", "vocabulary.*"])
+        else:
+            download_model(name, output_dir=str(tmp))
+    if not _complete(tmp):
+        raise RuntimeError(f"speech model '{name}' is incomplete after download; try again")
+    shutil.rmtree(dest, ignore_errors=True)
+    tmp.rename(dest)
+    return dest
+
+
 class Transcriber:
     def __init__(self):
         self._model = None
         self._key = None
         self._lock = threading.Lock()
+        self.device_in_use = None   # what actually runs: "mps", "cpu", …
+        self.fell_back = False      # True when the chosen device failed and we use the CPU
+
+    @staticmethod
+    def _compute_for(device: str, compute: str) -> str:
+        if compute != "auto":
+            return compute
+        return "int8" if device in ("auto", "cpu") else "float16"
+
+    @staticmethod
+    def _actual(device: str) -> str:
+        if device != "auto":
+            return device
+        try:
+            import ctranslate2
+
+            return "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+        except Exception:
+            return "cpu"
 
     def load(self, cfg: dict):
-        key = (cfg.get("model", "small"), cfg.get("device", "auto"), cfg.get("compute_type", "auto"))
+        key = (cfg.get("model", "small"), str(cfg.get("device", "auto")).lower(), cfg.get("compute_type", "auto"))
         with self._lock:
             if self._model is not None and self._key == key:
                 return self._model
             from faster_whisper import WhisperModel  # heavy import, do it lazily
 
             name, device, compute = key
-            if compute == "auto":
-                compute = "int8" if device in ("auto", "cpu") else "float16"
-            from .config import HOME_DIR
-
-            root = str(HOME_DIR / "models")
-
-            def make(dev, comp):
-                try:  # offline first: once the model is on disk Bolo never goes online
-                    return WhisperModel(name, device=dev, compute_type=comp, download_root=root,
-                                        local_files_only=True)
-                except Exception:
-                    print(f"[bolo] downloading speech model '{name}' (one time only)…", file=sys.stderr)
-                    return WhisperModel(name, device=dev, compute_type=comp, download_root=root)
-
+            path = str(ensure_model(name))  # loading from a folder never goes online
             try:
-                self._model = make(device, compute)
-            except (ValueError, RuntimeError):
-                self._model = make("cpu", "int8")
+                self._model = WhisperModel(path, device=device, compute_type=self._compute_for(device, compute))
+                self.device_in_use, self.fell_back = self._actual(device), False
+            except Exception as e:  # e.g. MPS not available on this Mac: fall back to the CPU
+                if device == "cpu":
+                    raise
+                print(f"[bolo] device '{device}' failed ({type(e).__name__}: {e}); using cpu", file=sys.stderr)
+                self._model = WhisperModel(path, device="cpu", compute_type="int8")
+                self.device_in_use, self.fell_back = "cpu", True
             self._key = key
+            return self._model
+
+    def _use_cpu(self, cfg: dict):
+        """Called when the GPU loaded but failed while transcribing."""
+        from faster_whisper import WhisperModel
+
+        with self._lock:
+            self._model = WhisperModel(str(ensure_model(cfg.get("model", "small"))), device="cpu", compute_type="int8")
+            self.device_in_use, self.fell_back = "cpu", True
             return self._model
 
     # -- language choice ---------------------------------------------------
@@ -87,6 +176,15 @@ class Transcriber:
         if audio is None or len(audio) < SAMPLE_RATE * 0.3:
             return ""
         model = self.load(cfg)
+        try:
+            return self._run(model, audio, cfg)
+        except Exception as e:
+            if self.device_in_use == "cpu":
+                raise
+            print(f"[bolo] {self.device_in_use} failed while transcribing ({e}); retrying on cpu", file=sys.stderr)
+            return self._run(self._use_cpu(cfg), audio, cfg)
+
+    def _run(self, model, audio: np.ndarray, cfg: dict) -> str:
         language, prompt = self.plan(model, audio, cfg)
         vocab = cfg.get("vocabulary") or []
         if vocab:

@@ -112,7 +112,10 @@ final class Engine {
         request(["cmd": "set", "key": key, "value": value]) { done($0["config"] as? [String: Any] ?? [:]) }
     }
 
-    func warm() { request(["cmd": "warm"]) { _ in } }
+    /// Loads the model now; tells you which device really runs it ("mps", "cpu") and whether it fell back.
+    func warm(_ done: @escaping (_ device: String, _ fellBack: Bool) -> Void = { _, _ in }) {
+        request(["cmd": "warm"]) { r in done(r["device"] as? String ?? "cpu", r["fell_back"] as? Bool ?? false) }
+    }
 
     func transcribe(_ samples: [Float], mode: String, focus: [String: String],
                     _ done: @escaping ([String: Any]) -> Void) {

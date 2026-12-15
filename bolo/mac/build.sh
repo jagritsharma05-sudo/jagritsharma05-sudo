@@ -27,6 +27,6 @@ echo "→ Speech engine…"
 rsync -a --exclude '__pycache__' --exclude '*.pyc' "$ROOT/bolo" "$APP/Contents/Resources/engine/"
 cp "$ROOT/requirements.txt" "$APP/Contents/Resources/engine/"
 
-# Ad-hoc signature: required on Apple Silicon, and lets macOS remember the permissions you give Bolo.
-codesign --force --sign - --identifier com.bolo.dictation "$APP"
-echo "✓ Built $APP"
+# Sign with a stable private certificate so macOS keeps Bolo's permissions across updates.
+bash "$MAC/sign.sh" "$APP" > "$MAC/build/signature.txt"
+echo "✓ Built $APP ($(cat "$MAC/build/signature.txt" | cut -d: -f1) signature)"

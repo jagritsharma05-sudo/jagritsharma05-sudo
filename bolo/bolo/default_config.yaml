@@ -8,7 +8,7 @@
 # ── Speech recognition (runs 100% on your computer) ──────────
 model: small            # tiny | base | small | medium | large-v3-turbo | large-v3
                         # "small" = fast, good. "large-v3-turbo" = best Hindi/Hinglish (needs ~3 GB RAM)
-device: auto            # auto | cpu | cuda
+device: auto            # auto/cpu | mps (Apple GPU, often ~2x faster on M1–M4; falls back to cpu) | cuda
 compute_type: auto      # auto | int8 | float16 | float32
 
 # Which languages you speak. Bolo only ever chooses between these.

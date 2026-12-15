@@ -8,7 +8,9 @@ final class SettingsModel: ObservableObject {
     @Published var accessibility = Permissions.accessibility
     @Published var input = Permissions.inputMonitoring
     @Published var engineStatus = "Starting…"
+    @Published var hotkeysRunning = false
     var set: (String, Any) -> Void = { _, _ in }
+    var restart: () -> Void = {}
 
     func refreshPermissions() {
         mic = Permissions.microphone
@@ -51,7 +53,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 header
-                if !(model.mic && model.accessibility && model.input) { permissions }
+                permissions
                 card("Dictation") {
                     row("Language") {
                         Picker("", selection: model.binding("language", "auto")) {
@@ -68,6 +70,13 @@ struct SettingsView: View {
                         Picker("", selection: model.binding("hotkeys.hold_to_talk", "fn")) {
                             Text("fn / 🌐").tag("fn"); Text("Right ⌥").tag("alt_r")
                             Text("Right ⌘").tag("cmd_r"); Text("Right ⌃").tag("ctrl_r")
+                        }.pickerStyle(.segmented).frame(width: 300)
+                    }
+                    row("Speed") {
+                        Picker("", selection: Binding(
+                            get: { (model.value("device") as? String) == "mps" ? "mps" : "cpu" },
+                            set: { v in model.binding("device", "auto").wrappedValue = v })) {
+                            Text("Normal (CPU)").tag("cpu"); Text("Fast (Apple GPU)").tag("mps")
                         }.pickerStyle(.segmented).frame(width: 300)
                     }
                     row("Accuracy") {
@@ -128,23 +137,49 @@ struct SettingsView: View {
         }
     }
 
+    private var allAllowed: Bool { model.mic && model.accessibility && model.input }
+
     private var permissions: some View {
-        card("Finish setup") {
-            perm("Microphone", "to hear you", model.mic) { Permissions.requestMicrophone { _ in model.refreshPermissions() } }
-            perm("Accessibility", "to type the text for you", model.accessibility) { Permissions.requestAccessibility() }
-            perm("Input Monitoring", "to notice the \(keyLabel) key", model.input) { Permissions.requestInputMonitoring() }
-            Text("After turning on Input Monitoring, quit and reopen Bolo.").font(.caption).foregroundColor(.secondary)
+        card(allAllowed ? "Permissions · all set" : "Permissions · action needed") {
+            perm("Microphone", "to hear you while the pill is listening", model.mic, pane: "Privacy_Microphone") {
+                if Permissions.micUndecided { Permissions.requestMicrophone { _ in model.refreshPermissions() } }
+                else { Permissions.open("Privacy_Microphone") }
+            }
+            perm("Accessibility", "to paste the text where your cursor is", model.accessibility,
+                 pane: "Privacy_Accessibility") { Permissions.requestAccessibility() }
+            perm("Input Monitoring", "to notice the \(keyLabel) key", model.input,
+                 pane: "Privacy_ListenEvent") { Permissions.requestInputMonitoring() }
+            if model.input && !model.hotkeysRunning {
+                HStack {
+                    Image(systemName: "arrow.clockwise.circle.fill").foregroundColor(.orange)
+                    Text("Input Monitoring is on. Restart Bolo so the \(keyLabel) key starts working.")
+                    Spacer()
+                    Button("Restart Bolo") { model.restart() }
+                }
+            }
+            if !allAllowed {
+                Text("Click “Open Settings” and switch Bolo on. If Bolo is already listed and switched on but still shows Missing, select it, remove it with −, then click “Open Settings” again. macOS keeps an old entry from an earlier version.")
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
-    private func perm(_ name: String, _ why: String, _ ok: Bool, _ action: @escaping () -> Void) -> some View {
-        HStack {
-            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-                .foregroundColor(ok ? .green : .orange)
-            Text(name).bold()
-            Text(why).foregroundColor(.secondary)
+    private func perm(_ name: String, _ why: String, _ ok: Bool, pane: String,
+                      _ action: @escaping () -> Void) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                .foregroundColor(ok ? .green : .red)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(name).bold()
+                    Text(ok ? "Allowed" : "Missing")
+                        .font(.caption.bold())
+                        .foregroundColor(ok ? .green : .red)
+                }
+                Text(why).font(.caption).foregroundColor(.secondary)
+            }
             Spacer()
-            if !ok { Button("Allow…", action: action) }
+            if !ok { Button("Open Settings…", action: action) }
         }
     }
 

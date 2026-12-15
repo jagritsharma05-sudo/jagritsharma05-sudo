@@ -53,14 +53,23 @@ bash ~/bolo-src/bolo/mac/install.sh
 ```
 This builds `~/Applications/Bolo.app` and adds it to your Dock. A black pill appears at the bottom centre of your screen, and a waveform icon appears in the menu bar. Click the Dock icon to open Settings. The first time, Settings asks for **Microphone**, **Accessibility** and **Input Monitoring**. Allow all three for *Bolo*, then reopen Bolo.
 
-To update later: `cd ~/bolo-src && git pull && bash bolo/mac/install.sh`. macOS may ask for the permissions again after an update, because each build has a new signature.
+To update later:
+```bash
+cd ~/bolo-src && git pull && bash bolo/mac/install.sh
+```
+Each install:
+- Builds and signs Bolo with a private **"Bolo Local Signing"** certificate. The certificate is created once in your login keychain and can only sign code. Because the signature stays the same, macOS **keeps Bolo's permissions** across updates. If the certificate can't be used, the build falls back to a temporary signature and Settings shows which permission to grant again.
+- Replaces every old Bolo tile in the Dock with one fresh tile, so you never see a stale icon.
+- Gets the speech model ready (a one-time ≈460 MB download with a progress bar, or reuses a copy already on your Mac) and loads it once. Your first dictation is then instant and fully offline.
+
+**Faster on Apple Silicon:** Settings › Speed › *Fast (Apple GPU)*. If the GPU doesn't work on your Mac, Bolo quietly uses the CPU, and Settings shows what it's running on.
 
 **Where everything lives on a Mac**
 | Path | What |
 |---|---|
 | `~/Applications/Bolo.app` | The app |
 | `~/.bolo/config.yaml` | All your settings |
-| `~/.bolo/models/` | The speech model, downloaded once |
+| `~/.bolo/models/small/` | The speech model, as plain files, downloaded once |
 | `~/.bolo/venv/` | The hidden speech engine |
 | `~/.bolo/bolo.log` | Log. It never contains what you said. |
 | `~/bolo-src/` | Source code (this repo) |

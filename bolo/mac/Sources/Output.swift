@@ -106,9 +106,13 @@ enum Permissions {
         if !CGRequestListenEventAccess() { open("Privacy_ListenEvent") }
     }
 
+    /// Opens System Settings › Privacy & Security › <pane> (Privacy_Microphone, Privacy_Accessibility,
+    /// Privacy_ListenEvent = Input Monitoring).
     static func open(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
-        }
+        let urls = ["x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?\(pane)",  // macOS 13+
+                    "x-apple.systempreferences:com.apple.preference.security?\(pane)"]                 // older
+        for u in urls { if let url = URL(string: u), NSWorkspace.shared.open(url) { return } }
     }
+
+    static var micUndecided: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined }
 }

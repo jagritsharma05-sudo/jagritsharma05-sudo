@@ -55,8 +55,9 @@ def main() -> None:
             rid = req.get("id")
             try:
                 if req["cmd"] == "warm":
+                    cfg.reload()
                     tr.load(cfg.data)
-                    send({"id": rid, "ok": True})
+                    send({"id": rid, "ok": True, "device": tr.device_in_use, "fell_back": tr.fell_back})
                     continue
                 cfg.reload()
                 pcm = np.frombuffer(base64.b64decode(req.get("audio", "")), dtype="<i2")
