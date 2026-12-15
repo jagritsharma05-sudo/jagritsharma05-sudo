@@ -34,7 +34,7 @@ With the hold key, Bolo always types, because holding the key already shows you 
 - ⏱️ Hands-free mode has hard limits. It stops after 8 s if you say nothing, and never runs longer than 120 s.
 - 🔒 Audio stays in memory and is **never saved**. Transcript history is **off** by default.
 - 🌐 It goes online only once, to download the speech model. Nothing is sent anywhere after that.
-- 📖 About 700 lines of readable Python. You can check every line.
+- 📖 About 1,100 lines of readable Python. You can check every line.
 
 ---
 
